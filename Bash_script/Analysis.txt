@@ -1,0 +1,72 @@
+for infile in *1.fastq
+do
+base=$(basename ${infile} 1.fastq)
+trimmomatic PE ${infile} ${base}2.fastq ${base}1.trim.fastq ${base}1un.trim.fastq ${base}2.trim.fastq ${base}2un.trim.fastq  SLIDINGWINDOW:4:20 MINLEN:25 ILLUMINACLIP:NexteraPE-PE.fa:2:40:15 
+ done
+
+mkdir ../untrimmed_fastq
+mv *.untrim* ../untrimmed_fastq
+
+for infile in *.fastq
+do
+base=$(basename ${infile} .fastq)
+fastqc ${infile}  
+done 
+
+mkdir ../reports
+mv *.html ../reports 
+
+Bowtie2 
+
+for infile in *1.trim.fastq
+do
+base=$(basename ${infile} 1.trim.fastq)
+bowtie2 -p 8 -x GRCh38_noalt_as -1 ${infile} ${base}2.trim.fastq  -S ${base}_mapped_and_unmapped.sam
+samtools sort ${base}_mapped_and_unmapped.sam > ${base}_mapped_and_unmapped.bam
+samtools index ${base}_mapped_and_unmapped.bam
+samtools view -b -f 12 -f 256 ${base}_mapped_and_unmapped.bam > ${base}_bothReadsUnmapped.bam 
+samtools fastq -@ 8 ${base}_bothReadsUnmapped.bam -1 ${base}_host_removed_R1.fastq.gz -2 ${base}_host_removed_R2.fastq.gz -0 /dev/null -s /dev/null -n
+done 
+
+mkdir ../Host_removed
+mv *.gz ../Host_removed
+
+mkdir ../Sam_Bam_files
+mv *.sam ../Sam_Bam_files
+mv *.bam ../Sam_Bam_files
+
+
+Kraken/ Bracken Build 
+
+kraken2-build --special greengenes --db MYDB
+kraken2-inspect --db MYDB | head -10
+bracken-build -d MYDB -t 4 -l 301
+
+
+Run Kraken/Bracken
+
+conda activate bracken_env
+
+for infile in *1.trim.fastq.gz
+do
+base=$(basename ${infile} 1.trim.fastq.gz)
+kraken2 --threads 10 --db MYDB --report ${base}kraken_report.txt --gzip-compressed --paired ${infile} ${base}2.trim.fastq.gz > ${base}kraken_data.tsv
+bracken -r 301 -d MYDB -i ${base}kraken_report.txt -o ${base}-out.tsv
+done 
+
+mv *.txt ../Kraken_reports
+mv *out.tsv ../Braken_output 
+
+
+output_file="combined_output.txt"
+
+for report in *-out.tsv; do
+    # Optionally, add a separator or a header specific to each report
+    echo "------ $report ------" >> $output_file
+    cat $report >> $output_file
+done
+
+
+
+
+
